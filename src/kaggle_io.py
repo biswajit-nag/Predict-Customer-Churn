@@ -7,9 +7,10 @@ public (and, when available, private) leaderboard score, and writes both back
 into the run's row in experiments/runs.csv (the lb_public / lb_private columns).
 
 Why shell out to the `kaggle` CLI rather than import the kaggle package:
-the CLI is installed and on PATH here, while the Python package is not in the
-project venv. The CLI reads credentials from the KAGGLE_USERNAME / KAGGLE_KEY
-environment variables or ~/.kaggle/kaggle.json — see docs/reference/kaggle_setup.md.
+the CLI is a standalone tool with its own authentication, so the project
+environment does not need the package. The CLI reads credentials from the
+KAGGLE_USERNAME / KAGGLE_KEY environment variables or ~/.kaggle/kaggle.json —
+see docs/reference/kaggle_setup.md.
 
 Public API
 ----------

@@ -16,7 +16,7 @@ illustrated by a clean run.
 
 ---
 
-## 1. What we were trying to beat
+## 1. The baseline to beat
 
 The best single models, all on `fe_v4_native` (19 native categoricals +
 `AverageMonthly` + 2 contract crosses), fully tuned (60-trial Optuna, full data):
@@ -28,8 +28,9 @@ The best single models, all on `fe_v4_native` (19 native categoricals +
 | xgb-coupled-fe-min3 | 0.916650 | 0.91529 |
 
 OOF↔private-LB Spearman across the 40+ runs logged at the time was **0.953** (0.977
-over all 68 scored runs by the end of the project) — CV is trustworthy, so OOF
-deviations from LB below are *signal*, not noise.
+over all 68 scored runs by the end of the project) — CV is trustworthy, and the
+OOF-to-LB gap is stable (interquartile range 0.0012–0.0014 over all scored runs), so
+gaps well outside that range below are *signal*, not noise.
 
 The 6 diverse base models stacked in (best full-length run per non-GBDT
 mechanism; GBDTs correlate at ρ>0.99 so adding one to another teaches nothing):
@@ -99,23 +100,33 @@ see §4.4).
 A collapsed OOF column has **different distributions at train vs test**: train =
 *single-fold* OOF (noisy), test = *5-fold bagged mean* (smoother, lower-variance).
 - A **linear stacker** depends on each meta-feature only through one global,
-  monotone coefficient. The bagged mean is ~a monotone/affine rescaling of the
-  single-fold OOF, and `w·(a·x+b)` ranks identically to `w·x` — so AUC is
-  preserved. The mismatch washes out. (This is *why* stacking is conventionally
-  done with Ridge/logistic, not a GBDT.)
+  monotone coefficient. The bagged mean is roughly a monotone/affine rescaling of the
+  single-fold OOF. For one meta-feature, `w·(a·x+b)` ranks identically to `w·x`, so
+  AUC is preserved exactly; with several, each rescaled by a different amount, the
+  effective weights shift from `w_i` to `w_i·a_i`, which changes the ranking only
+  smoothly and slightly. The mismatch largely washes out. (This is *why* stacking is
+  conventionally done with Ridge/logistic, not a GBDT.)
 - A **tree** consumes the column as hard, distribution-specific **thresholds**
   (`x > 0.62`) and local interactions, calibrated to the *train* column's exact
   spread. A variance/scale shift at test time moves rows across those boundaries
   and the learned local rules misfire — the error doesn't average out.
 
-### 4.3 Pseudo-labels add no information here; 100% pseudo poisons the base rate
+### 4.3 Pseudo-labels add no information here; the 100% variant also distorted the base rate
 Pseudo-labelling wins with scarce labels or train/test shift. Here there are 594k
 labels and **no shift** (adversarial AUC ≈ 0.5; same synthetic generator). So the
 confident rows just reinforce easy cases (confirmation bias). At **100%**, `blend
 > 0.5` labels the **top 50% by rank** positive — a ~50% churn rate vs the true
-22.5% — dragging the training base rate up and pulling OOF *accuracy* from 0.86
-toward 0.69–0.77. Even so, on the collapsed columns this only cost ~0.001
-(0.9149); the catastrophe needed the per-fold encoding (§4.5).
+22.5% — dragging the training base rate up and pulling OOF *accuracy* from 0.86 to
+0.81–0.82 on the collapsed stack (0.70–0.77 in the per-fold runs of §4.5). Even so,
+on the collapsed columns this only cost ~0.001 (0.9149); the catastrophe needed the
+per-fold encoding (§4.5).
+
+Two limits on this evidence. The 50% rate is a flaw of the labelling rule, not a
+property of pseudo-labelling: a threshold at the 77.5th percentile would have kept
+the base rate. And pseudo-labels were only ever tried on top of the stacked
+features — the 5% runs also with the conservative search of §4.1 — never on the base
+model alone. The negative result is for pseudo-labelling as run here; the no-shift
+argument above is why a better-run version was not expected to help either.
 
 ### 4.4 Per-fold encoding fixes the value mismatch but introduces a *missingness*-pattern mismatch
 The per-fold trick was meant to cure §4.2: each `{model}_f{k}` is the *same fitted
@@ -128,7 +139,7 @@ the real-value branch — a routing regime the tree never trained on.
 
 The tell is in the gaps: per-fold runs have the **widest OOF→LB gaps** (LGBM
 0.00189, XGB **0.00255**), and **the harder you fit, the wider the gap** — the
-aggressive XGB posts the **highest OOF of any stacked variant (0.91599)** yet
+aggressive XGB posts the **highest OOF of any submitted stacked variant (0.91599)** yet
 **among the lowest LB (0.91344)**. OOF and LB have decoupled: OOF rows share the
 train (1/5-filled) pattern, so OOF can't see the test-time degradation.
 
@@ -173,12 +184,14 @@ below the 0.91668 base, so neither was submitted. The per-fold route stays close
 ## 5. Takeaways
 
 1. **The `fe_v4` single model (LB 0.91543) was never beaten** by any level-2 GBDT.
-2. **Use a linear/logistic meta-learner for stacking, not a GBDT** — it's immune
-   to the OOF value mismatch (§4.2) that the tree (and the per-fold "fix") fall to.
+2. **Use a linear/logistic meta-learner for stacking, not a GBDT** — it is far less
+   sensitive to the OOF value mismatch (§4.2) that the tree (and the per-fold "fix")
+   fall to.
    The logistic stack in `03_Blending.ipynb` clears the base on both OOF (0.91719)
    and the private leaderboard (0.91582).
-3. **Pseudo-labels don't help a large, no-shift dataset**; 100% pseudo actively
-   poisons the base rate; per-fold + pseudo is degenerate (don't combine them).
+3. **Pseudo-labels, as tried here, did not help** a large, no-shift dataset; the 100%
+   variant's labelling rule also distorted the base rate (§4.3); per-fold + pseudo is
+   degenerate (don't combine them).
 4. **OOF can lie when the meta-features have a train/test distribution or
    missingness mismatch.** Always confirm level-2 work on the LB — the per-fold
    runs looked best on OOF and were among the worst on LB.

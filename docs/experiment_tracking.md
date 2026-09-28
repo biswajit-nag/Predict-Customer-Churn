@@ -43,12 +43,12 @@ cannot be lost to a failure in the saving step.
 | Group | Columns | Meaning |
 |---|---|---|
 | Identity | `run_id`, `timestamp`, `tag`, `notes`, `status`, `parent_run_id` | what the run was; `parent_run_id` links refinements to the run they started from |
-| Code provenance | `git_hash`, `git_dirty` | the commit the run used; if dirty, `git_diff.patch` holds the difference |
+| Code provenance | `git_hash`, `git_dirty` | the commit the run used (see the history rewrite below); if dirty, `git_diff.patch` holds the difference |
 | Data provenance | `data_version`, `data_hash` | the feature-set label and a SHA-256 fingerprint of the exact training parquet |
 | Environment | `python_version`, `platform`, `kaggle_run` | where it ran; `kaggle_run` marks on-platform runs |
 | Model | `model_class`, `params_hash`, `n_features` | `params_hash` answers "have I already run this exact configuration?" |
 | Validation | `cv_type`, `n_splits`, `random_state`, `n_train`, `n_test`, `n_pseudo` | the CV splitter, data sizes, and the number of pseudo-labelled rows added to training folds |
-| Primary metric | `metric`, `oof_roc_auc`, `fold_roc_auc_mean`, `fold_roc_auc_std` | ROC-AUC, the competition metric; the per-fold standard deviation is the noise scale for comparing runs |
+| Primary metric | `metric`, `oof_roc_auc`, `fold_roc_auc_mean`, `fold_roc_auc_std` | ROC-AUC, the competition metric; the per-fold scores themselves are in `metrics.json` |
 | Secondary metric | `oof_accuracy`, `fold_acc_mean`, `fold_acc_std` | accuracy at a 0.5 threshold, a diagnostic only |
 | Held-out truth | `lb_public`, `lb_private` | Kaggle leaderboard scores, filled in after submission (68 of 72 runs) |
 | Cost | `training_time_sec`, `artifact_dir` | total fit time and where the artifacts live |
@@ -56,6 +56,12 @@ cannot be lost to a failure in the saving step.
 The schema grew during the project. When a new column appears, `save_run` rewrites
 the file as an outer join — older rows get an empty value — instead of appending a
 misaligned row.
+
+**Commit hashes and the history rewrite.** In September 2026 the repository history
+was rewritten with `git filter-repo` to remove large binary files (prediction arrays,
+fitted models, cached parquets), which changed every commit hash. The ledger keeps
+the hashes exactly as they were recorded; [`commit_map.txt`](commit_map.txt) maps
+each one to its commit in the current history.
 
 ## The shared-folds contract
 
@@ -93,6 +99,11 @@ when the blending pool is loaded, so a blend is never a member of another blend.
 * **Measuring the validation itself.** Because 68 runs carry both an OOF score and a
   private-leaderboard score, the fidelity of the CV setup is a number — Spearman
   0.977, with a stable offset of 0.0013 (`04_Results.ipynb`).
+* **Telling real differences from noise.** A single run's AUC varies by about 0.0009
+  from fold to fold, mostly because some folds are harder than others. Since every
+  run stores its per-fold scores on the same folds, two runs can be compared fold by
+  fold instead, which is far more sensitive; `04_Results.ipynb` checks which such
+  differences held on the private leaderboard.
 * **An honest record of what failed.** Negative results stay in the ledger with the
   same provenance as the successes
   ([stacking_experiments.md](stacking_experiments.md)).

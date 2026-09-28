@@ -7,9 +7,9 @@ blend that is never persisted cannot be scored on the leaderboard. This module
 handles both:
 
   * `fold_aucs` scores a blend's OOF vector **per canonical seed-42 fold**, so the
-    blend gets the same `fold_roc_auc_mean` / `fold_roc_auc_std` every base run
-    carries — making "does the +0.0003 gain clear the ~0.0009 fold noise?"
-    answerable directly from the leaderboard.
+    blend gets the same per-fold scores every base run carries and can be compared
+    with any of them fold by fold — the question for a gain of a few
+    ten-thousandths is whether it holds on every fold.
   * `save_blend_run` writes a blend as a normal experiment run (same artifacts and
     `runs.csv` schema as `src/cv.py`), so it can be submitted to Kaggle and shows
     up alongside the base models.
@@ -202,8 +202,7 @@ def fold_aucs(oof_proba: np.ndarray, y: np.ndarray, folds: np.ndarray
 
     Scores `roc_auc_score(y[folds==k], oof_proba[folds==k])` for each fold k. This
     is exactly how src/cv.py computes a base run's per-fold AUC (on each fold's
-    validation rows), so a blend's fold std is directly comparable to the base
-    runs' ~0.0009.
+    validation rows), so a blend's per-fold scores line up with every base run's.
     """
     per_fold = [float(roc_auc_score(y[folds == k], oof_proba[folds == k]))
                 for k in sorted(np.unique(folds))]
@@ -595,23 +594,33 @@ def build_headline_blends(oof, test, meta, curated, full, y, folds, *,
     return blends
 
 
-def summarize_blends(blends: list[dict], y: np.ndarray, folds: np.ndarray,
-                     best_single: float, base_fold_std: float) -> pd.DataFrame:
-    """Per-fold AUC mean ± std for each blend vs the best single member.
+def _vs_baseline(oof_proba: np.ndarray, y: np.ndarray, folds: np.ndarray,
+                 best_single: float, base_folds: list[float]) -> dict:
+    """A blend's OOF AUC against the best single member, pooled and fold by fold.
 
-    Display-only (computes no side effects) — the notebook calls this to show the
-    significance table; the actual runs.csv logging is done by log_headline_blends /
-    scripts/run_blend_logging.py so re-running the notebook never double-logs.
+    Blend and member are scored on the same folds, so the per-fold differences are
+    paired: they cancel the fold-to-fold variation (~0.0009) that every model shares.
+    `folds_won` and the range of the paired differences say whether a gain is
+    consistent; comparing it with one model's fold std would not.
     """
-    rows = []
-    for b in blends:
-        oof_auc = float(roc_auc_score(y, b["oof_proba"]))
-        _, fmean, fstd = fold_aucs(b["oof_proba"], y, folds)
-        gain = oof_auc - best_single
-        rows.append({"tag": b["tag"], "model_class": b["model_class"],
-                     "n_members": len(b["members"]), "oof_roc_auc": oof_auc,
-                     "fold_mean": fmean, "fold_std": fstd, "vs_best_single": gain,
-                     "gain_in_fold_stds": gain / base_fold_std})
+    oof_auc = float(roc_auc_score(y, oof_proba))
+    per_fold, fmean, fstd = fold_aucs(oof_proba, y, folds)
+    paired = np.subtract(per_fold, base_folds)
+    return {"oof_roc_auc": oof_auc, "fold_mean": fmean, "fold_std": fstd,
+            "vs_best_single": oof_auc - best_single, "folds_won": int((paired > 0).sum()),
+            "paired_min": float(paired.min()), "paired_max": float(paired.max())}
+
+
+def summarize_blends(blends: list[dict], y: np.ndarray, folds: np.ndarray,
+                     best_single: float, base_folds: list[float]) -> pd.DataFrame:
+    """Each blend's OOF AUC against the best single member (see `_vs_baseline`).
+
+    Display-only: it has no side effects. The runs.csv logging is done by
+    log_headline_blends / scripts/run_blend_logging.py, so displaying never double-logs.
+    """
+    rows = [{"tag": b["tag"], "model_class": b["model_class"], "n_members": len(b["members"]),
+             **_vs_baseline(b["oof_proba"], y, folds, best_single, base_folds)}
+            for b in blends]
     return pd.DataFrame(rows).sort_values("oof_roc_auc", ascending=False).reset_index(drop=True)
 
 
@@ -619,9 +628,9 @@ def log_headline_blends(submit: bool = False, wait: bool = True,
                         lgbm_stack_params: dict | None = None) -> pd.DataFrame:
     """Build, log (and optionally submit) the six headline blends; return a summary.
 
-    The returned frame reports each blend's pooled OOF AUC and per-fold mean ± std
-    next to the best single member and the per-fold-noise comparison — the
-    "does the gain clear CV noise?" table.
+    The returned frame reports each blend's pooled OOF AUC and per-fold mean ± std,
+    and its gain over the best single member, pooled and fold by fold
+    (`_vs_baseline`).
     """
     y, folds = load_target_and_folds()
     oof, test, meta, _ = load_aligned_runs(y)
@@ -629,9 +638,8 @@ def log_headline_blends(submit: bool = False, wait: bool = True,
     full = list(oof.columns)
     best_label = meta.loc[meta["oof_roc_auc"].idxmax(), "label"]
     best_single = float(meta["oof_roc_auc"].max())
-    # Noise floor for the significance comparison: the best single member's own
-    # per-fold AUC std (~0.0009). A blend gain smaller than this is inside CV noise.
-    _, _, base_fold_std = fold_aucs(oof[best_label].to_numpy(), y, folds)
+    # The baseline for the fold-by-fold comparison of every blend.
+    base_folds, _, base_fold_std = fold_aucs(oof[best_label].to_numpy(), y, folds)
 
     print(f"Curated pool: {len(curated)} runs (from {len(full)} aligned). "
           f"Best single OOF AUC = {best_single:.6f} ({best_label}, "
@@ -657,14 +665,10 @@ def log_headline_blends(submit: bool = False, wait: bool = True,
             except Exception as e:
                 print(f"  submit failed for {b['tag']} ({run_id}): "
                       f"{type(e).__name__}: {e}\n  -> logged locally; backfill later.")
-        oof_auc = float(roc_auc_score(y, b["oof_proba"]))
-        _, fmean, fstd = fold_aucs(b["oof_proba"], y, folds)
-        gain = oof_auc - best_single
-        rows.append({"tag": b["tag"], "run_id": run_id, "oof_roc_auc": oof_auc,
-                     "fold_mean": fmean, "fold_std": fstd, "vs_best_single": gain,
-                     "gain_in_fold_stds": gain / base_fold_std})
+        rows.append({"tag": b["tag"], "run_id": run_id,
+                     **_vs_baseline(b["oof_proba"], y, folds, best_single, base_folds)})
 
     summary = pd.DataFrame(rows)
-    print(f"\nNoise floor (best single member's fold std): {base_fold_std:.6f}. "
-          "A blend whose |gain_in_fold_stds| < 1 is inside CV noise.")
+    print(f"\nvs_best_single: pooled OOF gain over {best_label}. folds_won and "
+          "paired_min/max compare each blend with it fold by fold on the same folds.")
     return summary

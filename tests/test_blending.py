@@ -92,3 +92,18 @@ def test_logit_stack_and_fold_scores(pool):
     assert np.all((p > 0) & (p < 1))
     per_fold, mean, std = bl.fold_aucs(p, y, folds)
     assert len(per_fold) == 5 and 0.5 < mean <= 1 and std >= 0
+
+
+def test_blend_summary_compares_fold_by_fold():
+    rng = np.random.default_rng(2)
+    y = rng.integers(0, 2, N)
+    folds = np.arange(N) % 5
+    single = y + rng.normal(0, 1.0, N)                     # the best single member
+    stronger = y + rng.normal(0, 0.4, N)                   # a clearly better blend
+    base_folds, _, _ = bl.fold_aucs(single, y, folds)
+    blends = [dict(tag="stronger", model_class="X", members=["m"], oof_proba=stronger),
+              dict(tag="same", model_class="X", members=["m"], oof_proba=single)]
+    s = bl.summarize_blends(blends, y, folds, roc_auc_score(y, single), base_folds)
+    better, same = s.set_index("tag").loc["stronger"], s.set_index("tag").loc["same"]
+    assert better["folds_won"] == 5 and better["paired_min"] > 0
+    assert same["folds_won"] == 0 and same["paired_min"] == same["paired_max"] == 0

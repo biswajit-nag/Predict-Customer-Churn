@@ -1,9 +1,11 @@
 # EDA glossary: plotting & explainability concepts
 
-Reference notes for the terms used in the EDA workflow (see `01_EDA.ipynb`). Each
-entry gives a **definition**, the **key features** (what it actually does / how to
-read it), and **when to use it**. The final section gives the full game-theoretic
-definition of the Shapley value and how SHAP specializes it to GBDTs and TabPFN.
+Background notes on plotting and explainability methods for tabular EDA.
+`01_EDA.ipynb` uses SHAP (§5) and Kolmogorov–Smirnov drift tests; the other entries
+cover standard alternatives. Each entry gives a **definition**, the **key
+features** (what it actually does / how to read it), and **when to use it**. The
+final section gives the full game-theoretic definition of the Shapley value and how
+SHAP specializes it to GBDTs and TabPFN.
 
 ---
 
@@ -224,9 +226,9 @@ box and only call `predict_proba`:
 
 The **definition and the efficiency property are identical** to the GBDT case — only
 the *algorithm for estimating* $v(S)$ changes (sampling instead of an exact tree
-traversal). Two practical consequences: (1) it's far more expensive, and TabPFN
-already caps the training set at a few thousand rows, so you compute SHAP on a small
-sample; (2) because it's sampled, the values are approximate and will vary slightly
+traversal). Two practical consequences: (1) it's far more expensive — every
+sampled coalition needs fresh TabPFN predictions — so you compute SHAP on a small
+sample of rows; (2) because it's sampled, the values are approximate and will vary slightly
 run to run unless you fix the seed and use enough samples.
 
 ---

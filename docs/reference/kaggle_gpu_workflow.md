@@ -145,7 +145,8 @@ Download it (Output tab) plus the Kaggle `experiments/runs.csv`. Locally:
 
 ## 8. Save the Kaggle notebook in the repo
 
-**Always commit the Kaggle notebook itself** (e.g. under `kaggle/`). It is the
+**Always commit the Kaggle notebook itself**, next to the run it produced
+(`experiments/runs/{run_id}/kaggle/`, as for this repository's GPU runs). It is the
 only record of how a GPU run was produced — the setup glue, `pip install`,
 `device`, and on-platform data regeneration are not captured anywhere else, and
 `environment.txt` for these runs is wrong. Name it so it ties back to the run(s)

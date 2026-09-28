@@ -3,8 +3,8 @@
 The experiment framework can submit a run's bagged test predictions
 (`test_proba_mean.npy`) to Kaggle and record the public/private leaderboard
 scores in `experiments/runs.csv` (`lb_public` / `lb_private`). This needs the
-Kaggle CLI authenticated. The CLI is already installed; you just need to make
-your API key available.
+Kaggle CLI (`uv tool install kaggle` or `pip install kaggle`), authenticated with
+your API key.
 
 ---
 
@@ -38,7 +38,7 @@ $env:KAGGLE_USERNAME = 'your_kaggle_username'
 $env:KAGGLE_KEY      = 'your_kaggle_key'
 ```
 
-For the **Git Bash** shell (the Bash tool), the persistent user vars are
+In **Git Bash**, the persistent user vars are
 inherited by new sessions automatically; to set them live in an open Bash:
 
 ```bash
@@ -90,9 +90,9 @@ from src.kaggle_io import credentials_available
 credentials_available()   # -> True
 ```
 
-> **Never commit `kaggle.json` or paste your key into code or chat.** It is a
-> live credential. `.gitignore` already excludes `.kaggle/`-style secrets; keep
-> it that way.
+> **Never commit `kaggle.json` or paste your key into code.** It is a live
+> credential. `.gitignore` excludes `kaggle.json` as a safety net; keep it that
+> way.
 
 ---
 
@@ -123,9 +123,9 @@ python scripts/backfill_lb_scores.py --max 5
 
 ## 5. Daily submission limit — what to expect
 
-Kaggle caps submissions per day (typically **5** for Playground competitions).
-There are ~37 full-set runs, so a full backfill spans several days. The backfill
-script is built for this:
+Kaggle caps submissions per day (typically **5** for Playground competitions), so
+backfilling a whole ledger (68 runs here) spans several days. The backfill script
+is built for this:
 
 - it **skips** runs already carrying an `lb_public` score (safe to re-run),
 - it submits **best-OOF-AUC first**, so a small daily budget scores the most

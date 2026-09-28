@@ -8,6 +8,8 @@ __pycache__/
 catboost_info/
 .claude/
 CLAUDE.md
+# Kaggle API credentials, should a copy ever land in the project
+kaggle.json
 
 # --- Data: fetched from Kaggle (data/fetch_data.py), never committed ----------
 data/*.csv

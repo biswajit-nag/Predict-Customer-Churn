@@ -30,7 +30,7 @@ def main() -> None:
     print(summary.to_string(index=False, formatters={
         "oof_roc_auc": "{:.6f}".format, "fold_mean": "{:.6f}".format,
         "fold_std": "{:.6f}".format, "vs_best_single": "{:+.6f}".format,
-        "gain_in_fold_stds": "{:+.2f}".format}))
+        "paired_min": "{:+.6f}".format, "paired_max": "{:+.6f}".format}))
 
 
 if __name__ == "__main__":

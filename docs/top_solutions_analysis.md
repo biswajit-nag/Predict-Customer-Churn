@@ -2,8 +2,10 @@
 
 A retrospective, written after the competition closed, comparing this project with
 the published write-ups of teams that finished near the top. The goal is to find out
-which of this project's open hypotheses the write-ups settle and what a second
-attempt should change.
+what the write-ups say about this project's open hypotheses and what a second attempt
+should change. The write-ups describe what the teams did; none reports an ablation of
+a single idea, so they are evidence of what worked in combination, not proof that any
+one ingredient helps.
 
 ## The gap
 
@@ -16,11 +18,11 @@ attempt should change.
 | **This project, best blend** (submitted after the deadline, unranked) | **0.91582** |
 | **This project, best single model** | **0.91558** |
 
-The top of the leaderboard is extremely compressed: 49 teams scored within 0.00025 of
-the winner. This project is about **0.0027** below them. That is about three times
-the fold-to-fold noise of a single model, and larger than everything this project's
-blending gained (+0.0004 OOF). The difference is real, and it is not a blending
-difference.
+The top of the leaderboard is extremely compressed: at least 49 teams scored within
+0.00025 of the winner. This project is about **0.0027** below the winner. That is
+about three times the fold-to-fold spread of a single model's AUC, and much larger
+than everything this project's blending gained (+0.0004 OOF). The difference is real,
+and it is not a blending difference.
 
 ## What the write-ups report
 
@@ -76,15 +78,15 @@ private score, this project's about 0.0013.
 The 1st-place write-up could not be retrieved, so this comparison is based on the
 teams above.
 
-## What this settles
+## What the write-ups suggest
 
 | Open question in this project | What the write-ups say |
 |---|---|
-| Would the **original IBM Telco data** help? (Never tried here.) | **Yes.** Used explicitly by the 17th-place team for group statistics. This is the largest single idea this project did not try. |
-| Does the synthetic generator leave **artefacts in the charge values** that a model can exploit? (Never tried here.) | **Yes, probably.** Digit and "billing round number" features appear in both the 17th- and 21st-place solutions, including among the 21st-place team's strongest models. |
-| Was **~0.917 the ceiling** of the data? | **No.** It was the ceiling of *this feature set*: other teams' best *single* models reached about 0.919 OOF on their own CV. The gap is in the inputs, not the models or the blending. |
-| Are **pseudo-labels** worth it on this data? | **No** — consistent with this project's negative result ([stacking_experiments.md](stacking_experiments.md)). |
-| Is a **linear combiner** over OOF predictions the right final layer? | **Yes.** The 3rd-place team's plain linear regression beat hill climbing; the 21st place used Ridge. This matches this project's result that the logistic stack generalised best. |
+| Would the **original IBM Telco data** help? (Never tried here.) | **Probably.** The 17th-place team used it explicitly for group statistics, though it reports no effect for it on its own. It is the largest single idea this project did not try. |
+| Does the synthetic generator leave **artefacts in the charge values** that a model can exploit? (Never tried here.) | **Probably.** Digit and "billing round number" features appear in both the 17th- and 21st-place solutions, including among the 21st-place team's strongest models; again, no isolated effect is reported. |
+| Was **~0.917 the ceiling** of the data? | **No.** The leaderboard settles this one: it was the ceiling of *this feature set*, and other teams' best *single* models reached about 0.919 OOF on their own CV. Most of the gap appears to be in the inputs rather than the models or the blending. |
+| Are **pseudo-labels** worth it on this data? | **Not much.** The 17th-place team found a "marginal gain, not worth the complexity", consistent with this project's negative result ([stacking_experiments.md](stacking_experiments.md)). |
+| Is a **linear combiner** over OOF predictions the right final layer? | **It did well elsewhere too.** The 3rd-place team's plain linear regression beat hill climbing, and the 21st place used Ridge; the 17th place used hill climbing. Here the logistic stack finished 0.00006 ahead of hill climbing on the private leaderboard, which is a tie. |
 | How should the **final blend be chosen**? | Not by the OOF maximum alone. The 21st-place team submitted a stable and an aggressive candidate; this project pre-registered its candidates. Both address the same selection bias. |
 | How many **base models**? | Far more than here: 50–140 against this project's 11-model curated pool, many of them the same algorithm on different feature sets or encodings. |
 

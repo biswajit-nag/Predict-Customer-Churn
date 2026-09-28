@@ -96,21 +96,27 @@ per month), `TotalDiscount = TotalCharges − MonthlyCharges × tenure` and
 
 Three things to take from the table:
 
-1. **The differences are small.** Every version lands within about 0.0003 OOF of the
-   others, less than the ~0.0009 fold-to-fold standard deviation. Feature engineering
-   was not where this problem's score came from; the untuned baseline already
-   reached 0.9150 (`01_EDA.ipynb`).
-2. **Fewer features won.** The smallest engineered set, `fe_v4_native` ("min3"),
-   scored best on both OOF and the private leaderboard, though by margins inside the
-   noise of point 1. The
-   high-cardinality crosses and the redundant charge ratios added variance rather
-   than signal.
-3. **The reason is the structure of the target.** The max-depth probe in
-   `01_EDA.ipynb` shows that the score peaks at depth-3 trees: the target is main
-   effects plus a few low-order interactions, which a tuned GBDT finds on its own.
-   Hand-built crosses help only where they hand the model an interaction it would
-   otherwise need several splits to express — here, `Contract` with the payment and
-   internet type.
+1. **The differences are small.** The best runs of all versions lie within about
+   0.0005 OOF of each other. Feature engineering was not where this problem's score
+   came from; the untuned baseline already reached 0.9150 (`01_EDA.ipynb`).
+2. **But the small, targeted set really did best.** The table compares the best run
+   of each version, which mixes engines and tuning runs. The cleaner test runs the
+   same search on each feature set: a 60-trial Optuna study with the same design and
+   the same seeded first trial. Under it, `fe_v4_native` (three added features) beat
+   every larger set it was compared with — `fe_v3_native` (seven) for LightGBM and
+   CatBoost, `fe_nocross5_native` (five) for LightGBM and XGBoost — on every one of
+   the five folds, by 0.0001–0.0003 OOF, and on the private leaderboard in every case.
+   Because every model is scored on the same folds, these paired differences are far
+   steadier than the ~0.0009 fold-to-fold spread of a single score
+   (`04_Results.ipynb`, section 3). The later refinement searches show larger margins
+   for `fe_v4` (up to +0.0005), but there it also got a bigger, narrower search than
+   `fe_v3`, so they overstate the feature effect. The high-cardinality crosses and the
+   redundant charge ratios did not help.
+3. **This fits the structure of the target.** The max-depth probe in `01_EDA.ipynb`
+   shows that the score peaks at depth-3 trees: the target is main effects plus a few
+   low-order interactions, which a tuned GBDT largely finds on its own. That is
+   consistent with a few targeted crosses — here, `Contract` with the payment and
+   internet type — being worth adding, and many more crosses adding noise.
 
 ## What was not tried
 
