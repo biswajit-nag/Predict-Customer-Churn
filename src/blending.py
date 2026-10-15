@@ -291,9 +291,10 @@ def logit_stack(oof: pd.DataFrame, test: pd.DataFrame, cols: list[str], y: np.nd
                 folds: np.ndarray, C: float):
     """L2 logistic stack on standardized logit-probabilities.
 
-    OOF predictions are cross-validated over the canonical seed-42 folds (leakage-
-    free); the test prediction refits the same recipe on all OOF rows and applies it
-    to the members' bagged test means.
+    OOF predictions are cross-validated over the canonical seed-42 folds (meta-model
+    CV on fixed base OOF features; base-model construction is not nested within the
+    meta-folds); the test prediction refits the same recipe on all OOF rows and
+    applies it to the members' bagged test means.
     """
     Xoof = logit(oof[cols].to_numpy())
     oof_p = np.zeros(len(y))

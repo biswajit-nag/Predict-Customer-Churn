@@ -16,7 +16,7 @@ You must also have accepted the competition rules on the
 From the project root:
 
 ```bash
-python data/fetch_data.py
+uv run python data/fetch_data.py
 ```
 
 This downloads `playground-series-s6e3.zip`, extracts `train.csv` and `test.csv`

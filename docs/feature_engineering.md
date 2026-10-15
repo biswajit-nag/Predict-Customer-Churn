@@ -31,10 +31,15 @@ label still changes whenever a change is meant to produce a new, separately logg
 feature set — never reuse a label.
 
 **Reproducing a past run's data.** Each ledger row carries `data_hash`, a SHA-256
-fingerprint of the exact training parquet. Rebuilding `fe_v4_native` from the raw
-CSVs reproduces the recorded hash byte for byte (demonstrated in
-`02_Experiments.ipynb`). For versions whose code predates `src/features.py`, the
-row's `git_hash` and the run's `git_diff.patch` recover the code that built them.
+fingerprint of the exact training parquet. It fingerprints the file's bytes, which
+depend on the pandas and pyarrow versions that wrote them: the file cached when the
+best model was trained still matches its recorded hash, while a fresh build under
+the currently locked versions holds identical values but hashes differently. In the
+recorded execution of `02_Experiments.ipynb`, a fresh rebuild from the raw CSVs
+matched the cached training data value for value, and refitting under the newer
+locked library versions reproduced the saved OOF predictions exactly. For versions
+whose code predates `src/features.py`, the row's `git_hash` and the run's
+`git_diff.patch` recover the code that built them.
 
 ## Stateless vs stateful features
 
@@ -51,23 +56,34 @@ imputation with learned values, binning with learned edges. Fitting these on the
 full training set before the split leaks validation-fold statistics into training
 and inflates out-of-fold scores. They must be fitted inside the fold loop on the
 training rows only. The clean way to do that is to make the transform part of the
-model, so `run_cv_experiment` refits it per fold:
+model, so `run_cv_experiment` refits it per fold. This is the historical pipeline of
+the target-encoded logistic-regression run (`lr-targetenc-crosses-native`), on the
+`fe_v3_native` feature set:
 
 ```python
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import TargetEncoder, StandardScaler
 from sklearn.compose import make_column_transformer
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
+
+crosses = ["contract_x_payment", "contract_x_internet",
+           "service_profile", "tenure_bin_x_contract"]   # fe_v3_native's four crosses
+numeric = ["SeniorCitizen", "tenure", "MonthlyCharges", "TotalCharges",
+           "TotalDiscount", "PriceRatio", "AverageMonthly"]
+categorical = [c for c in X.columns if c not in crosses + numeric]  # the 15 raw string columns
 
 model_factory = lambda params: make_pipeline(
     make_column_transformer(
-        (TargetEncoder(), ["contract_x_payment", "contract_x_internet"]),
-        remainder=StandardScaler()),
+        (TargetEncoder(target_type="binary",
+                       cv=StratifiedKFold(5, shuffle=True, random_state=42)), crosses),
+        (OneHotEncoder(handle_unknown="ignore"), categorical),
+        (StandardScaler(), numeric)),
     LogisticRegression(**params))
 ```
 
-The target-encoded logistic-regression run (`lr-targetenc-crosses-native`) used this
-pattern, with one-hot encoding for the remaining categorical columns.
+`TargetEncoder` is fitted inside each training fold, and on those rows it encodes
+with its own internal cross-fitting, so no row's encoding uses its own label.
 
 **Categorical encoding is structural, not fitted.** `src/data.py` produces two
 encodings of the raw data — one-hot columns for linear models, and native pandas
@@ -105,18 +121,20 @@ Three things to take from the table:
    the same seeded first trial. Under it, `fe_v4_native` (three added features) beat
    every larger set it was compared with — `fe_v3_native` (seven) for LightGBM and
    CatBoost, `fe_nocross5_native` (five) for LightGBM and XGBoost — on every one of
-   the five folds, by 0.0001–0.0003 OOF, and on the private leaderboard in every case.
+   the five folds (mean paired gains of 0.0001–0.0003 OOF), and on the private
+   leaderboard in every case.
    Because every model is scored on the same folds, these paired differences are far
    steadier than the ~0.0009 fold-to-fold spread of a single score
    (`04_Results.ipynb`, section 3). The later refinement searches show larger margins
    for `fe_v4` (up to +0.0005), but there it also got a bigger, narrower search than
    `fe_v3`, so they overstate the feature effect. The high-cardinality crosses and the
    redundant charge ratios did not help.
-3. **This fits the structure of the target.** The max-depth probe in `01_EDA.ipynb`
-   shows that the score peaks at depth-3 trees: the target is main effects plus a few
-   low-order interactions, which a tuned GBDT largely finds on its own. That is
-   consistent with a few targeted crosses — here, `Contract` with the payment and
-   internet type — being worth adding, and many more crosses adding noise.
+3. **This is consistent with the depth probe.** Under fixed settings, the max-depth
+   probe in `01_EDA.ipynb` scores best with depth-3 trees, and deeper trees do not
+   help. That suggests strong main effects plus a few low-order interactions, which a
+   tuned GBDT largely finds on its own, and fits a few targeted crosses — here,
+   `Contract` with the payment and internet type — being worth adding while many more
+   crosses add noise.
 
 ## What was not tried
 

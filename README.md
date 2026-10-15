@@ -18,18 +18,24 @@ real, and which are noise?* It
   leaderboard, a hidden test set scored by Kaggle.
 
 **Result:** the best submission, a blend of 11 models, scored **0.91582** ROC-AUC on
-the private leaderboard, and the best single model, a tuned LightGBM, **0.91558**. The
-winning team scored 0.91850, and at least 49 teams scored 0.91825 or better, about
-0.0024 above this project's best. All submissions were made after the competition
-closed, so they have no official rank.
-[What the top teams did differently](docs/top_solutions_analysis.md) is analysed in
+the private leaderboard, and the best single model, a tuned LightGBM, **0.91558**. On
+retrospective cross-validation predictions, the 20% of customers each model ranks
+riskiest contain 63.8% of all churners for the LightGBM and 63.9% for the blend,
+against 62.2% for a logistic-regression baseline. At that illustrative budget the two are nearly identical, which supports
+deploying the simpler LightGBM.
+
+For context, the winning team scored 0.91850, and at least 49 teams scored 0.91825 or
+better, about 0.0024 above this project's best. All submissions here were made after
+the competition closed, so they have no official rank;
+[what the top teams did differently](docs/top_solutions_analysis.md) is analysed in
 the docs.
 
 ## Results
 
 The main steps, each a run from the ledger. OOF (out-of-fold) ROC-AUC comes from 5-fold
-cross-validation, where every training row is predicted by a model that never saw it;
-the private leaderboard is the hidden test set.
+cross-validation, where every training row is predicted by a model that never saw it
+(for the blend, see the caveat under Approach); the private leaderboard is the hidden
+test set.
 
 | Step | Model | OOF ROC-AUC | Private LB |
 |---|---|---|---|
@@ -50,13 +56,16 @@ nets and foundation models were competitive but never beat a tuned gradient-boos
 tree on this data; the foundation models were limited to 50,000-row subsamples of the
 training data.
 
+<p align="center"><img src="reports/figures/capture_curve.png" width="560" alt="Share of all churners reached when contacting the customers each model ranks riskiest, for the logistic-regression baseline, the best LightGBM and the 11-model blend, with a random-selection reference"></p>
+
 ## Highlights
 
-**1. Cross-validation that measurably predicts held-out performance.** Every model
-uses the same frozen 5-fold split, and 68 runs were also scored on the private
-leaderboard. OOF scores rank the runs almost exactly as the private leaderboard does
-(Spearman ρ = 0.977), with a stable offset of 0.0013. The runs that break the pattern
-are the level-2 stacks, models trained on other models' predictions (point 4).
+**1. Cross-validation that measurably predicts held-out performance.** Every
+full-length run uses the same frozen 5-fold split, and 68 runs were also scored on the
+private leaderboard. OOF scores rank the runs almost exactly as the private
+leaderboard does (Spearman ρ = 0.977), with a stable offset of 0.0013. The runs that
+break the pattern are the level-2 stacks: GBDTs trained on the base features plus
+other models' predictions (point 4).
 
 <p align="center"><img src="reports/figures/oof_vs_private.png" width="560" alt="OOF ROC-AUC against private leaderboard ROC-AUC for 68 runs"></p>
 
@@ -80,36 +89,46 @@ near-equal OOF estimates, which is biased upwards, and its 54-run pool included 
 level-2 stacks, whose OOF scores track the leaderboard poorly.
 ([03_Blending](03_Blending.ipynb))
 
-**4. A documented negative result.** Feeding other models' OOF predictions to a
-second-level GBDT never beat the base model, in 14 variants.
-[The write-up](docs/stacking_experiments.md) traces the failures to two mechanisms:
+**4. A documented negative result.** Ten submitted variants added other models' OOF
+predictions to the base features of a GBDT, some also training on pseudo-labelled
+test rows; none beat the single-model baseline on the private leaderboard.
+[The write-up](docs/stacking_experiments.md) examines possible explanations and a
+validation blind spot:
 - the stacked features are distributed differently on test rows than on training
   rows, and trees split on their exact values;
-- the per-fold encoding meant to fix that leaves four in five stacked values missing
-  on training rows but none on test rows.
+- the per-fold encoding meant to fix that creates different missingness patterns in
+  training and test. In the variants without pseudo-labelled rows, each validation
+  fold's populated stacked columns are entirely missing during training, so the
+  out-of-fold score cannot assess how the model responds to them at test time.
 
-A linear stacker is much less sensitive to the first, which is why it is the final
-layer. Pseudo-labelling, tried alongside, added nothing, though it was only tried on
-top of the stacked features, and its most aggressive variant used a labelling rule
-that marked half the test rows as churners, against a true rate of 22.5%.
+A stack over the predictions alone behaved better: a logistic stack is the final
+layer, and a shallow LightGBM stack also beat the single model (0.91570 private) while
+trailing the logistic one. The negative result applies to the ten feature-augmentation
+variants, not to tree meta-learners in general. Pseudo-labelling, tried alongside,
+added nothing, though it was only tried on top of the stacked features, and its most
+aggressive variant used a labelling rule that marked half the test rows as churners,
+against a true rate of 22.5%.
 
 **5. Reproducible from the record.** `02_Experiments` rebuilds the best single model
-from its ledger row alone. Its training data hashes to the recorded fingerprint, and
-all 594,194 OOF predictions match the logged ones exactly.
+from its committed record and feature code under newer versions of LightGBM, pandas
+and pyarrow, reproducing all 594,194 logged OOF predictions exactly. A committed
+digest of those predictions lets a fresh clone check this without the original
+arrays.
 
 ## Approach
 
 - **EDA** ([01_EDA](01_EDA.ipynb)) — the data is clean, with no duplicates even on
-  the features alone. Churn is driven by contract type, tenure, internet service and
-  payment method. A max-depth probe shows the target is main effects plus low-order
-  interactions: CV AUC peaks at depth-3 trees. Adversarial validation (AUC 0.511)
-  shows train and test come from the same distribution.
+  the features alone. The strongest predictors of churn are contract type, tenure,
+  internet service and payment method. A max-depth probe suggests mostly main effects
+  plus low-order interactions: CV AUC peaks at depth-3 trees. Adversarial validation
+  (AUC 0.511) finds only weak train/test separation with the classifiers tested.
 - **Validation** — `StratifiedKFold(5, shuffle=True, random_state=42)` over raw row
   order, committed as [a fold map](experiments/cv_folds_seed42.csv.gz). Each row is a
   different customer and there is no time column, so a stratified split is the right
   choice rather than a grouped or time-based one. Before any saved OOF vector is
-  reused, its AUC is recomputed and must match the ledger to 1e-9; this catches row
-  reordering from runs made on Kaggle.
+  reused, its AUC is recomputed and must match the ledger to 1e-9, a consistency
+  check that catches realistic row reorderings, such as those from runs made on
+  Kaggle.
 - **Features** ([docs](docs/feature_engineering.md)) — stateless (row-wise)
   features are computed before the split; anything fitted, such as target encoding,
   lives inside the model pipeline and is refitted per fold. Consistent with the
@@ -118,23 +137,26 @@ all 594,194 OOF predictions match the logged ones exactly.
   LightGBM, XGBoost and CatBoost.
 - **Models** — LightGBM, XGBoost, CatBoost, EBM, random forest, extra trees,
   logistic regression, RealMLP, TabM, TabPFN and TabICL. The GPU models ran on
-  Kaggle kernels that clone this repository. Hyperparameters come from Optuna
-  studies with early stopping and per-fold pruning, with the final pick made on the
-  outer CV. No resampling or class weights were used: the metric depends only on
-  the ranking, and with 22.5% positives the models have plenty of churners to learn
-  from.
+  Kaggle kernels that clone this repository. Hyperparameter refinement used 3-fold
+  Optuna searches with early stopping and per-fold pruning; the top three trials were
+  then compared on the shared 5-fold CV. Search and selection reuse the same data
+  (not nested), so the chosen run's OOF score may be optimistic; the private
+  leaderboard provides a held-out check. No resampling or class weights were used:
+  the metric depends only on the ranking, and with 22.5% positives the models have
+  plenty of churners to learn from.
 - **Blending** ([03_Blending](03_Blending.ipynb)) — one model per engine, then
-  weighted means, hill climbing, and logistic / LightGBM stacks, all cross-validated
-  on the same folds. Equal-weight averaging scored *below* the best single model;
-  every learned combiner beat it by +0.0003 to +0.0004 OOF.
-- **Error analysis** ([04_Results](04_Results.ipynb)) — the few churners that all 11
-  models rank as low-risk (0.5% of churners) look like the most loyal customers: long
-  tenure, long contracts, low bills.
+  weighted means, hill climbing, and logistic / LightGBM stacks. The stacks'
+  meta-models are cross-validated on the same folds, but the pipeline as a whole is
+  not nested, and hill-climbing and strength weights are fitted on all OOF rows, so
+  these OOF scores can be optimistic. Equal-weight averaging scored *below* the best
+  single model; the stacks and hill climbing beat it by +0.0003 to +0.0004 OOF.
+- **Error analysis** ([04_Results](04_Results.ipynb)) — the 623 churners (0.5%) in
+  the bottom 30% of the 11 models' consensus risk look like the most loyal
+  customers: long tenure, long contracts, low bills. More than half are in the
+  bottom 30% for every one of the models.
 - **Stack** — Python 3.14, pandas, scikit-learn, LightGBM, XGBoost, CatBoost,
   InterpretML (EBM), Optuna, SHAP; pytabkit, TabPFN and TabICL on Kaggle GPUs; uv,
   pytest, ruff and GitHub Actions.
-
-<p align="center"><img src="reports/figures/error_analysis.png" width="820" alt="Profile of churners missed by the ensemble"></p>
 
 ## Experiment tracking
 
@@ -160,7 +182,8 @@ the ledger to the current ones.
 01_EDA.ipynb             exploratory analysis, depth probe, adversarial validation
 02_Experiments.ipynb     the tracking system; rebuilds the best model from its record
 03_Blending.ipynb        model diversity, combiners, the pre-registration result
-04_Results.ipynb         leaderboard, paired comparisons, CV-vs-LB fidelity, error analysis
+04_Results.ipynb         leaderboard, paired comparisons, CV-vs-LB fidelity, error
+                         analysis, churner capture
 src/
   data.py                raw CSVs -> one-hot or native-categorical frames (cached)
   features.py            versioned feature sets with a code-hash cache key
@@ -190,11 +213,14 @@ uv run pytest                         # invariants, including the fold map vs St
 uv run --with jupyterlab jupyter lab  # then run 01 -> 04 from the repository root
 ```
 
-`01_EDA` and `02_Experiments` need only the competition data, and sections 1–4 of
-`04_Results` only the committed ledger. The OOF and test prediction arrays of the 72
-runs (about 1 GB) are not committed, so `03_Blending` and section 5 of `04_Results`
-show their saved outputs but need those arrays to re-run. With the arrays present,
-`python scripts/check_oof_alignment.py` verifies all of them against the local data.
+`01_EDA` needs only the competition data, and sections 1–4 of `04_Results` only the
+committed ledger. `02_Experiments` retrains the best model from the competition data
+and its committed record, and checks the rebuilt predictions against a committed
+digest of the logged ones; only its optional element-wise comparison needs that run's
+OOF array. The prediction arrays of the 72 runs (about 1 GB) are not committed, so
+`03_Blending` and sections 5–6 of `04_Results` show their saved outputs but need the
+arrays to re-run. With the arrays present, `uv run python
+scripts/check_oof_alignment.py` verifies all of them against the local data.
 
 ## Limitations and next steps
 
@@ -205,13 +231,17 @@ show their saved outputs but need those arrays to re-run. With the arrays presen
 - **The best model is a blend that cannot be served.** Seven of its eleven members
   were trained on Kaggle, four of them on GPUs that are not bit-reproducible, and no
   fitted models were kept. The single LightGBM, 0.0002 behind on the private
-  leaderboard and rebuildable exactly from its record, is the model to deploy;
-  distilling the blend into it is the natural next step.
+  leaderboard, nearly identical in churner capture and rebuildable exactly from its
+  record, is the model to deploy.
 - **One split, one seed.** Every comparison uses the same 5-fold split and
   single-seed models. Fold-by-fold comparisons control for fold difficulty but not for
   seed-to-seed variance, which was not measured; repeated cross-validation with
   several seeds would put a proper error bar on each difference.
-- **The remaining gap is mostly in the inputs.** The top teams used the original IBM
-  Telco data and features that exploit artefacts of the synthetic generator. Both
-  are untested here and are the first things to try
+- **New inputs are the next experiment to run.** The strongest runs from the four
+  boosted-tree engines fall within 0.0002 OOF AUC of each other, and the 11-model
+  blend gains only 0.00024 on the private leaderboard over the best single model;
+  these results favour testing new inputs before further blend tuning. The top teams
+  used the original IBM Telco data and features that exploit artefacts of the
+  synthetic generator. Their write-ups report no ablations, so how much each
+  contributed is unknown; both are untested here
   ([analysis](docs/top_solutions_analysis.md)).

@@ -160,6 +160,26 @@ def _encode_native(df: pd.DataFrame) -> pd.DataFrame:
 _ENCODERS = {"onehot": _encode, "native": _encode_native}
 
 
+def encode_raw(encoding: str = "onehot") -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read the raw CSVs and encode them in memory, without reading or writing the cache.
+
+    This is the slow path of `prepare_data`; on its own it lets a caller rebuild the
+    data from the raw files and compare it with a cached parquet.
+    """
+    if encoding not in _ENCODERS:
+        raise ValueError(
+            f"encoding must be one of {sorted(_ENCODERS)}, got {encoding!r}"
+        )
+    encode   = _ENCODERS[encoding]
+    raw_dir  = _resolve_raw_dir(_find_project_root())
+    train_df = encode(pd.read_csv(raw_dir / "train.csv"))
+    test_df  = encode(pd.read_csv(raw_dir / "test.csv"))
+
+    # Churn target: Yes → 1, No → 0  (test_df has no Churn column)
+    train_df["Churn"] = train_df["Churn"].map({"Yes": 1, "No": 0})
+    return train_df, test_df
+
+
 def prepare_data(
     force: bool = False, encoding: str = "onehot"
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -213,16 +233,7 @@ def prepare_data(
         return train_df, test_df
 
     # --- Slow path: encode from raw CSVs and cache ---
-    encode   = _ENCODERS[encoding]
-    raw_dir  = _resolve_raw_dir(project_root)
-    train_df = pd.read_csv(raw_dir / "train.csv")
-    test_df  = pd.read_csv(raw_dir / "test.csv")
-
-    train_df = encode(train_df)
-    test_df  = encode(test_df)
-
-    # Churn target: Yes → 1, No → 0  (test_df has no Churn column)
-    train_df["Churn"] = train_df["Churn"].map({"Yes": 1, "No": 0})
+    train_df, test_df = encode_raw(encoding)
 
     processed_dir.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pandas(train_df, preserve_index=False), train_path)

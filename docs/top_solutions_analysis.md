@@ -19,10 +19,9 @@ one ingredient helps.
 | **This project, best single model** | **0.91558** |
 
 The top of the leaderboard is extremely compressed: at least 49 teams scored within
-0.00025 of the winner. This project is about **0.0027** below the winner. That is
-about three times the fold-to-fold spread of a single model's AUC, and much larger
-than everything this project's blending gained (+0.0004 OOF). The difference is real,
-and it is not a blending difference.
+0.00025 of the winner. This project finished **0.0027** below the winner on the
+private leaderboard — more than its whole climb from a default LightGBM to the final
+blend (+0.0022), and about ten times what blending added (+0.0002).
 
 ## What the write-ups report
 
@@ -43,7 +42,8 @@ private score, this project's about 0.0013.
   GBDT caused overfitting"; the pool was used as a "feature buffet" for different
   models.
 * "138 models across 15+ architecture families", combined by greedy hill climbing:
-  final OOF 0.91974; best single model 0.91903.
+  final OOF 0.91974; best single model 0.91903 OOF — itself a two-stage
+  Ridge → XGBoost model ("Ridge→XGB (proven best single: 0.91903)").
 * Pseudo-labelling: "marginal gain, not worth the complexity."
 
 **21st place — "Final Blend Selection with Ridge and Nelder-Mead"**
@@ -84,7 +84,7 @@ teams above.
 |---|---|
 | Would the **original IBM Telco data** help? (Never tried here.) | **Probably.** The 17th-place team used it explicitly for group statistics, though it reports no effect for it on its own. It is the largest single idea this project did not try. |
 | Does the synthetic generator leave **artefacts in the charge values** that a model can exploit? (Never tried here.) | **Probably.** Digit and "billing round number" features appear in both the 17th- and 21st-place solutions, including among the 21st-place team's strongest models; again, no isolated effect is reported. |
-| Was **~0.917 the ceiling** of the data? | **No.** The leaderboard settles this one: it was the ceiling of *this feature set*, and other teams' best *single* models reached about 0.919 OOF on their own CV. Most of the gap appears to be in the inputs rather than the models or the blending. |
+| Was **~0.917 the ceiling** of the data? | **No ceiling was established.** This setup reached about 0.917 OOF; other teams reported around 0.919 under different CV setups, including a two-stage Ridge → XGBoost model. How the remaining gap divides between inputs, model construction and ensembling is unknown. |
 | Are **pseudo-labels** worth it on this data? | **Not much.** The 17th-place team found a "marginal gain, not worth the complexity", consistent with this project's negative result ([stacking_experiments.md](stacking_experiments.md)). |
 | Is a **linear combiner** over OOF predictions the right final layer? | **It did well elsewhere too.** The 3rd-place team's plain linear regression beat hill climbing, and the 21st place used Ridge; the 17th place used hill climbing. Here the logistic stack finished 0.00006 ahead of hill climbing on the private leaderboard, which is a tie. |
 | How should the **final blend be chosen**? | Not by the OOF maximum alone. The 21st-place team submitted a stable and an aggressive candidate; this project pre-registered its candidates. Both address the same selection bias. |
@@ -97,8 +97,8 @@ teams above.
    code whether it shifts the distribution.
 2. **Test generator artefacts directly** — the last digits and round-number structure
    of `MonthlyCharges` and `TotalCharges`, and whether `TotalCharges` is consistent with
-   `MonthlyCharges × tenure`. The depth probe says a GBDT already finds the smooth
-   structure, so the remaining signal is more likely in such discontinuities.
+   `MonthlyCharges × tenure`. The depth probe suggests a GBDT already finds the
+   smooth structure, so any remaining signal may lie in such discontinuities.
 3. **Diversify by feature set and encoding, not just by algorithm.** This project's
    diversity came from different learners on nearly the same inputs; every pair
    ranked customers with Spearman ρ ≥ 0.96. The top teams trained the same strong

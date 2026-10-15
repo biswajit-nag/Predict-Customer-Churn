@@ -11,10 +11,11 @@ Used by the on-platform Kaggle tuning notebooks and by
   (a large saving for slow EBM / CatBoost fits).
 * **Resumable studies** - ``build_study`` persists to SQLite, uses a multivariate
   TPE sampler and can warm-start from known-good parameters.
-* **Honest selection** - ``finalize_topk`` returns the top-k trials' full
-  parameter dicts (ES-derived tree count baked in) for re-evaluation on the
-  **outer** 5-fold CV; the winner is picked by outer OOF ROC-AUC, never by the
-  inner-CV argmax.
+* **Candidate selection on the shared five-fold CV** - ``finalize_topk`` returns
+  the top-k trials' full parameter dicts (ES-derived tree count baked in) for
+  re-evaluation on the **outer** 5-fold CV; the winner is picked by outer OOF
+  ROC-AUC, not by the inner-CV argmax. This best-of-k selection reuses the dataset
+  and is not nested evaluation.
 
 Conventions: 3-fold inner CV at seed 42; ROC-AUC objective; fixed inference
 flags (``subsample_freq=1``, ``verbose=-1``, ``eval_metric``, ...) are merged in
