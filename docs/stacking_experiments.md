@@ -3,7 +3,7 @@
 **Written:** 2026-06-27, updated with the final leaderboard results; revised
 2026-10-15 (the validation blind spot of the per-fold encoding, §4.4) and 2026-11-16
 (§4.1–4.3: the explanations checked against the prediction arrays and the run
-scripts) ·
+scripts) and 2026-12-16 (§4.1–4.5 on column shifts and pseudo-labels) ·
 **Competition:** Kaggle Playground S6E3 (ROC-AUC) ·
 **Question:** can a GBDT trained on the base features plus the diverse models'
 predictions, and/or pseudo-labelled test rows, beat the best single model?
@@ -112,17 +112,18 @@ perform especially poorly.
 ### 4.1 The collapsed variants were already behind in cross-validation
 The six collapsed-stack runs score 0.9148–0.9158 OOF against 0.9167 for the base.
 Their OOF→LB gaps are no wider than usual: 0.0013–0.0015 for the 5% runs, which is
-ordinary, and 0.0005–0.0011 for the 100% runs. Whatever cost them 0.001–0.002 was
-visible to cross-validation; it is not a failure that appears only at test time.
+ordinary, and narrower than usual, 0.0005–0.0011, for the 100% runs. Whatever cost
+them 0.001–0.002 was visible to cross-validation; it is not a failure that appears
+only at test time.
 
 The cause was not isolated. Relative to the base, every collapsed run changed three
 things at once:
 - **the features** — six added columns from models that are individually weaker
-  than the base GBDT (0.910–0.9147) and highly rank-correlated with it, so little
-  new signal was on offer;
+  than the base GBDT (0.910–0.9147) and highly rank-correlated with it;
 - **the search** — 40 trials (20 for CatBoost) on a 100–150k-row subsample with a
-  regularisation-biased space for the 5% runs, 60 unconstrained trials on the full
-  data for the 100% runs, against the base's own 60-trial full-data study;
+  regularisation-biased space for the 5% runs, 60 unconstrained trials for the 100%
+  runs (on the full data for LightGBM and XGBoost, on a 120,000-row subsample for
+  CatBoost), against the base's own 60-trial full-data study;
 - **the pseudo-labelled rows** (§4.3).
 
 No run adds the columns alone, so whether the columns hurt, the search under-fitted
@@ -130,59 +131,73 @@ or the pseudo-labels did the damage cannot be read off these runs. The larger se
 did not recover the deficit: the 100% runs score lower on OOF (0.9148–0.9150) than
 the 5% runs (0.9152–0.9158), though the pseudo-labelling changed with it.
 
-### 4.2 A train/test *value* mismatch in the collapsed columns: hypothesised, then measured, and small
+### 4.2 A train/test *value* mismatch in the collapsed columns: hypothesised, then measured
 The explanation first offered here was that a collapsed column is distributed
 differently on training and test rows: a training row carries one fold-model's OOF
 prediction, a test row the mean of five fold-models, supposedly smoother. A tree
-splits on exact thresholds, so such a shift would hurt it more than a linear stacker,
+splits on exact thresholds, so the hypothesis was that such a shift would hurt it more than a linear stacker,
 which uses each meta-feature through one monotone coefficient.
 
-Measured on the prediction arrays (2026-11-16), the premise does not hold:
-- **Averaging the five fold-models changes little.** They agree closely on the test
-  set (pairwise correlation ≥ 0.997 for each of the six models), so the mean is no
-  smoother than one of them: the standard deviation of TabPFN's test predictions is
-  0.2794 for a single fold-model and 0.2793 for the mean, and for all six models the
-  two differ by at most 0.0003.
-- **The stacked columns shift no more than anything else.** The
+Measured on the prediction arrays (2026-11-16 and 2026-12-16), each column on its
+own changes little:
+- **Averaging the five fold-models barely narrows a column.** They agree closely on
+  the test set (pairwise correlation ≥ 0.997 for each of the six models). The
+  standard deviation of TabPFN's test predictions averages 0.2794 over the five
+  fold-models and is 0.2793 for their mean; for all six models, averaging lowers it
+  by at most 0.0003.
+- **The marginal distribution shifts are small.** The
   Kolmogorov–Smirnov distance between a stacked model's OOF values and its test
   values is 0.008–0.017. The base LightGBM's own predictions give 0.009, and the
-  raw features up to 0.018 (`01_EDA.ipynb`). This is the small difference between
-  the training and test customers, not an effect of the encoding.
+  raw features up to 0.018 (`01_EDA.ipynb`).
 
-The scores agree. A mismatch that hurt only at test time would widen the OOF→LB
-gap, and the collapsed 5% runs' gaps are ordinary (§4.1). That a linear stacker is
-less exposed to a shift in its inputs than a tree remains a sound general argument;
-these runs do not demonstrate it.
+The relationships between the columns do change. For all 15 pairs of stacked
+models, the difference between their predictions has a smaller standard deviation
+on the bagged test columns than out of fold. For TabPFN − TabM it is 0.0258 out of
+fold, averages 0.0254 across the five matched pairs of test fold-models, and falls
+to 0.0220 for the bagged test columns.
+
+So the measurements give little support to a large shift in any one column as the
+main explanation, and the collapsed 5% runs' ordinary OOF→LB gaps (§4.1) are
+consistent with that. The runs do not establish whether the observed changes in the relationships
+between columns affected the trees' predictions, or whether a linear stacker
+would have been less sensitive.
 
 ### 4.3 Pseudo-labels were never tested on their own
 Every collapsed run used pseudo-labels, so their effect there cannot be separated
-from the stacked columns and the search (§4.1). The one controlled comparison is in
-the per-fold runs (§4.5), where they were destructive for a reason specific to that
-encoding.
+from the stacked columns and the search (§4.1). The controlled comparison of adding
+pseudo-labelled rows is in the per-fold runs (§4.5), where they were destructive; the
+mechanism proposed there is specific to that encoding, and untested.
 
-Both labelling rules also distorted the base rate. `blend > 0.5` on a rank-mean
-blend labels the top half of the test rows by rank positive, so the 100% variant
-adds 254,655 rows of which 49.8% are "churners", against a true rate of 22.5%; the
-5% variant's 23,805 rows are 51% positive. With the training base rate pulled up,
-OOF *accuracy* at a 0.5 threshold fell from 0.86 to 0.81–0.82 on the collapsed 100%
-runs (0.70–0.77 in the per-fold runs of §4.5). The skew is a flaw of the labelling
-rule, not a property of pseudo-labelling: a threshold at the 77.5th percentile would
-have kept the base rate.
+The all-rows rule distorted the base rate. Thresholding the rescaled rank mean
+at 0.5 labelled 49.8% of the 254,655 test rows positive, against 22.5% in the
+training data. Adding them raised each fold's training churn rate to about 32%. With the training base rate pulled up, OOF
+*accuracy* at a 0.5 threshold fell from 0.86 to 0.81–0.82 on the collapsed 100% runs
+(0.70–0.77 in the per-fold runs of §4.5). The skew is a flaw of the labelling rule,
+not a property of pseudo-labelling: a threshold at the 77.5th percentile would have
+kept the base rate.
+
+The 5% rule is different. Its 23,805 rows are 51% positive, but they are the two
+tails of the risk ranking, where a churn share far from 22.5% is expected, and they
+raise a fold's churn rate only to about 23.9%. Applied to the OOF predictions, the
+same rule labels 54% of the rows it selects positive, where 49% actually churned:
+some over-labelling, not a doubling.
 
 So the negative result is for pseudo-labelling as run here: on top of the stacked
-features, with rules that over-label churners. Whether a better-run version on the
-base model alone would help is untested.
+features, with labelling rules not set to preserve the base rate. Whether a
+better-run version on the base model alone would help is untested.
 
 ### 4.4 Per-fold encoding introduces a *missingness*-pattern mismatch
 The per-fold encoding was designed against the mismatch hypothesised in §4.2: each
 `{model}_f{k}` is the *same fitted model's out-of-sample output* on both its train
 rows (the held-out fold) and all test rows. Since that mismatch turned out to be
-negligible, the encoding had little to fix, **and it creates a new asymmetry:**
+small for each column on its own, the encoding had little to fix there, **and it
+creates a new asymmetry:**
 train rows have **1/5** per-fold columns filled (4/5 NaN), test rows have **5/5**
-filled. Within one fold's training set, a split on `tabpfn_f2` is learned from the
-quarter of the rows where it is present (the rest routed to the NaN default); at
-test *every* row takes the real-value branch — a routing regime the tree never
-trained on.
+filled. Without pseudo-labels, `tabpfn_f2` is present on a quarter of the training rows
+when a fold other than fold 2 is held out, and absent when fold 2 is held out.
+Missing rows also affect the choice of a split and its default direction. At test
+time every row supplies real values for all 30 columns, a pattern absent from
+training.
 
 The tell is in the gaps: the per-fold runs have the **two widest positive OOF→LB
 gaps of the 68 scored runs** (LGBM
@@ -196,11 +211,11 @@ can still shape the fitted trees and their missing-value routing. OOF therefore
 cannot assess how the model responds to the populated per-fold columns it meets at
 test time.
 
-### 4.5 Per-fold + 100% pseudo → degenerate shortcut + base-rate poison → collapse
-This is the one controlled comparison in the programme: the per-fold runs with and
-without pseudo-labels share their hyperparameters exactly, so the collapse (OOF
-0.9158 → **0.80** for LightGBM, 0.9160 → **0.85** for XGBoost; LB ~0.857) is due
-to the added rows. The account of *why* is an interpretation that fits the scores;
+### 4.5 Per-fold models collapsed when all test rows were pseudo-labelled
+This is the controlled comparison of adding pseudo-labelled rows: the per-fold runs
+with and without pseudo-labels share their hyperparameters exactly, so the collapse
+(OOF 0.9158 → **0.80** for LightGBM, 0.9160 → **0.85** for XGBoost; LB ~0.857) is
+due to the added rows. The account of *why* is an interpretation that fits the scores;
 nothing logged at training time tests it.
 1. Each appended pseudo (test) row carries all 30 per-fold columns, and its label
    comes from a blend that includes the six stacked models: it agrees with
@@ -212,15 +227,21 @@ nothing logged at training time tests it.
    rows, which is what an OOF of 0.80 looks like.
 3. The distorted base rate (§4.3) on top.
 
+Two logged outputs are consistent with this reading, though neither tests it. At a 0.5 threshold, the five-fold mean test predictions match the pseudo-labels
+on 99.59% of rows for LightGBM and 99.65% for XGBoost. Those rows were included
+in every fold's training set. OOF accuracy on real rows is 0.77 and 0.70,
+respectively. And the per-fold columns' share of LightGBM's gain importance rises from
+3.0% without the pseudo rows to 41.8% with them.
+
 On this reading the missingness asymmetry was not fixed but **inverted**: now OOF
 (1/5-filled, shortcut unavailable) is *pessimistic* relative to test (5/5-filled,
 shortcut partly available), and both the OOF and the leaderboard scores are wrecked.
 
 **Corollary:** the clean form of the "show the model the all-5-filled pattern"
-hypothesis is **untestable with pseudo-labels** — you can't add unlabeled test
-rows to supervised GBDT training, and any label you attach is the confound that
-builds the shortcut. The label-free way to harden a tree against the pattern would
-be **training-time masking/dropout of the per-fold columns**, not pseudo-labels.
+hypothesis is **hard to test with pseudo-labels** — unlabelled test rows cannot be
+added to supervised GBDT training, and a label derived from the stacked models, as
+here, is close to a function of the row's own per-fold columns, which could let the model learn a shortcut. Section 4.6 tests two masking
+schemes that require no pseudo-labels.
 
 ### 4.6 Postscript: the label-free repairs (2026-06-30)
 Both repairs were implemented in `src/stacking.py::PerFoldMaskingClassifier` and run
@@ -256,11 +277,12 @@ unchanged OOF does not establish that mask-bagging failed.
    schemes.
 3. **The collapsed variants' deficit was visible in cross-validation, and its cause
    was not isolated** (§4.1). The value-mismatch explanation first offered for it
-   does not survive measurement (§4.2). A clean test would add the stacked columns
-   alone, under the base model's own search.
-4. **Pseudo-labelling was not tested on its own**, and both labelling rules
-   over-labelled churners (§4.3). Combined with the per-fold encoding it was
-   destructive (§4.5) — the one controlled comparison here.
+   finds little support in the measurements (§4.2). A clean test would add the
+   stacked columns alone, under the base model's own search.
+4. **Pseudo-labelling was not tested on its own**, and the all-rows rule labelled
+   49.8% of test rows positive, more than twice the training churn rate (§4.3).
+   Adding those rows to the per-fold runs with the same hyperparameters was
+   destructive (§4.5).
 5. **OOF can mislead when meta-features are populated differently on training and
    test rows**, and per-fold columns can be invisible to it altogether (§4.4).
    Confirm level-2 work on held-out data — the per-fold runs had the highest OOF of

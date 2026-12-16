@@ -18,7 +18,8 @@ The code for the final feature set, `fe_v4_native`, lives in
 which `build_features(data_version)` applies to return the train/test frames,
 building and caching them on first use. It is the only version registered there.
 The six earlier versions in the table below were built in notebooks before this
-module existed; their runs record the commit and patch that hold that code.
+module existed. Their code can be traced through the repository history and the
+Kaggle notebooks archived with some runs.
 
 ```python
 from src.features import build_features
@@ -33,16 +34,19 @@ code next to the parquets and rebuilds them when the hash no longer matches. The
 label still changes whenever a change is meant to produce a new, separately logged
 feature set — never reuse a label.
 
-**Reproducing a past run's data.** Each ledger row carries `data_hash`, a SHA-256
-fingerprint of the exact training parquet. It fingerprints the file's bytes, which
-depend on the pandas and pyarrow versions that wrote them: the file cached when the
+**Reproducing a past run's data.** Each ledger row carries `data_hash`, the first 12 hexadecimal characters of a
+training parquet's SHA-256 digest. On 2026-06-26 the hashes for the 39 earlier
+runs were recomputed from the local parquets. All 19 Kaggle runs also carry the
+corresponding local hashes. These records cannot establish the exact file bytes
+read on Kaggle. The two 50,000-row runs carry the full feature set's hash, and
+blends carry the hash of `train_df.parquet`, the row-order reference for their
+prediction arrays. It fingerprints the file's bytes,
+which depend on the pandas and pyarrow versions that wrote them: the file cached when the
 best model was trained still matches its recorded hash, while a fresh build under
 the currently locked versions holds identical values but hashes differently. In the
 recorded execution of `02_Experiments.ipynb`, a fresh rebuild from the raw CSVs
 matched the cached training data value for value, and refitting under the newer
-locked library versions reproduced the saved OOF predictions exactly. For versions
-whose code predates `src/features.py`, the row's `git_hash` and the run's
-`git_diff.patch` recover the code that built them.
+locked library versions reproduced the saved OOF predictions exactly.
 
 ## Stateless vs stateful features
 
@@ -57,7 +61,7 @@ kind.
 **Stateful** — anything fitted on data: target or frequency encoding, scaling,
 imputation with learned values, binning with learned edges. Fitting these on the
 full training set before the split leaks validation-fold statistics into training
-and inflates out-of-fold scores. They must be fitted inside the fold loop on the
+and can inflate out-of-fold scores. They must be fitted inside the fold loop on the
 training rows only. The clean way to do that is to make the transform part of the
 model, so `run_cv_experiment` refits it per fold. This is the historical pipeline of
 the target-encoded logistic-regression run (`lr-targetenc-crosses-native`), on the
@@ -123,28 +127,32 @@ Three things to take from the table:
 2. **But the small, targeted set consistently did best.** The table compares the best
    run of each version, which mixes engines and tuning runs. The cleaner test runs
    the same search design on each feature set: a 60-trial Optuna study with the same
-   search space and the same seeded first trial. Under it, `fe_v4_native` (three added
-   features) beat every larger set it was compared with — `fe_v3_native` (seven) for
-   LightGBM and CatBoost, `fe_nocross5_native` (five) for LightGBM and XGBoost — on
+   search space and sampler seed within each engine. Under it, `fe_v4_native` (three
+   added features) beat every larger set it was compared with — `fe_v3_native`
+   (seven) for LightGBM and CatBoost, `fe_nocross5_native` (five) for LightGBM and
+   XGBoost — on
    every one of the five folds (mean paired gains of 0.0001–0.0003 OOF), and on the
    private leaderboard in every case, three of the four by more than twice the
-   sampling error of a leaderboard difference (`04_Results.ipynb`, sections 3 and 7).
+   estimated standard error of the leaderboard difference (`04_Results.ipynb`, sections 3 and 7).
    Because every model is scored on the same folds, these paired differences are far
    steadier than the ~0.0009 fold-to-fold spread of a single score.
 
    Two limits. Each comparison is one tuned configuration per feature set, so it
    reflects the features and the outcome of the search together: for LightGBM on
    `fe_nocross5_native`, the comparison with the largest margin, the study returned
-   its seeded starting point. And the later refinement searches show larger margins
-   for `fe_v4` (up to +0.0005), but there it also got a bigger, narrower search than
-   `fe_v3`, so they overstate the feature effect. On this evidence the
-   high-cardinality crosses and the redundant charge ratios did not help.
+   its seeded starting point. Later refinement searches show mean paired OOF margins of up to +0.0005
+   for `fe_v4`, which also got a bigger, narrower search than `fe_v3`. They cannot
+   isolate the feature effect. The closest comparison for the two high-cardinality
+   crosses is LightGBM on `fe_v3_native` against `fe_nocross5_native`. The run
+   keeping them scored +0.00003 higher on mean paired OOF (three folds of five)
+   and +0.00026 higher on the private leaderboard, against the weak comparator
+   above. The two sets were tuned separately.
 3. **This is consistent with the depth probe.** Under fixed settings, the max-depth
    probe in `01_EDA.ipynb` scores best with trees of depth 2–3, and deeper trees do
    not help. That suggests strong main effects plus a few low-order interactions, which a
-   tuned GBDT largely finds on its own, and fits a few targeted crosses — here,
-   `Contract` with the payment and internet type — being worth adding while many more
-   crosses add noise.
+   tuned GBDT largely finds on its own, and fits a small, targeted set — here,
+   `Contract` with the payment and internet type — doing at least as well as larger
+   ones.
 
 ## What was not tried
 
