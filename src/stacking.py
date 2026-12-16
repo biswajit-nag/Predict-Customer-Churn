@@ -15,7 +15,10 @@ that trained on that row. As a guard, before attaching each column we re-assert
 that the loaded OOF reproduces the run's logged `oof_roc_auc` to ~1e-9 (the same
 row-alignment check as scripts/check_oof_alignment.py and 03_Blending.ipynb). The
 downstream model should be cross-validated on the *same* seed-42 folds (which
-run_cv_experiment does), keeping the level-2 estimate honest.
+run_cv_experiment does). That level-2 CV is not nested: a training row's OOF value
+comes from a base model that saw the level-2 validation fold, so the estimate can
+be optimistic, and for the per-fold columns it cannot see the columns at all
+(docs/stacking_experiments.md, sections 2 and 4.4).
 
 This is NOT pseudo-labelling. Pseudo-labelling appends *test* rows carrying
 *predicted labels* to the training set; stacking-as-features adds *columns* and

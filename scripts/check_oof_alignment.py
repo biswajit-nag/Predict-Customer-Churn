@@ -1,15 +1,16 @@
 """Verify that every saved OOF vector is row-aligned with the local training data.
 
-Every run in the ledger was cross-validated on the same frozen folds
+Every full-length run in the ledger was cross-validated on the same frozen folds
 (``StratifiedKFold(5, shuffle=True, random_state=42)`` over raw ``train.csv`` row
 order), which is what makes OOF vectors from different models — and from
 different machines — stackable. Some runs were trained on Kaggle kernels that
-regenerate the data on-platform, so this script proves, for each run, that its
-saved ``oof_proba.npy`` lines up with the local target row by row:
+regenerate the data on-platform, so this script checks, for each run, that its
+saved ``oof_proba.npy`` is consistent with the local target row by row:
 
     recompute ROC-AUC(y_local, oof_proba)  ==  oof_roc_auc logged at save time
 
-A match to 1e-9 means the rows are aligned; a mismatch means the rows were
+A match to 1e-9 is strong evidence that the rows are aligned (a reordering would
+have to leave the AUC unchanged to nine decimals); a mismatch means the rows were
 reordered and the vector must not be blended or stacked. Runs whose OOF length
 differs from the training set (subsample passes) and runs whose arrays are not
 present locally (prediction arrays are not committed) are reported as skipped.

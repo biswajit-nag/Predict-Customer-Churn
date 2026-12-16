@@ -19,9 +19,9 @@ Two layers, written by `src/tracking.py::save_run`:
   | `metrics.json` | per-fold scores, timings, CV configuration, feature list |
   | `notes.md` | a free-text description of what the run was and why |
   | `git_diff.patch` | uncommitted changes at run time, so a dirty working tree is still recoverable |
-  | `environment.txt` | a snapshot of `uv.lock` at run time |
+  | `environment.txt` | a snapshot of the repository's `uv.lock` at run time (see the note on Kaggle runs below) |
   | `feature_importance.csv` | per-fold-averaged gain and split importance (LightGBM runs) |
-  | `oof_proba.npy`, `test_proba_mean.npy`, `test_proba_folds.npy` | out-of-fold predictions for every training row, and test predictions (not committed: large and regenerable) |
+  | `oof_proba.npy`, `test_proba_mean.npy`, `test_proba_folds.npy` | out-of-fold predictions for every training row, and test predictions (not committed: about 1 GB in all) |
 
 `run_id` is `{YYYYMMDD-HHMMSS}-{6 hex}`: sortable by time, unique without
 coordination between machines.
@@ -32,6 +32,13 @@ being zipped and copied back, diff cleanly in git, and be analysable with one
 `pd.read_csv`. A CSV plus files does all of that with no server, account or SDK.
 What it gives up — a UI, concurrent writers, artifact deduplication — did not matter
 for a single-author project of this size.
+
+**What the record does not capture for Kaggle runs.** The 19 runs made on Kaggle
+kernels (`kaggle_run`) used Kaggle's prebuilt image under Python 3.12, not the
+locked environment, so their `environment.txt` describes the repository's lock file
+rather than what ran. Their `python_version` and `platform` columns are correct, and
+some runs name key library versions in their notes. The GPU runs are also not
+bit-reproducible. The exact rebuild shown below is of a local run.
 
 **Run, inspect, then save.** `run_cv_experiment` returns an inspectable result and
 writes nothing; `save_experiment(result)` persists it (and optionally submits it to
@@ -65,15 +72,18 @@ each one to its commit in the current history.
 
 ## The shared-folds contract
 
-Every run is cross-validated with
+Every full-length model run (all but two exploratory runs on 50,000-row subsamples)
+is cross-validated with
 `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)` over the training data
 in raw `train.csv` row order. Nothing in the pipeline reorders rows, so fold *k* is
 the same set of customers for every model on every machine. The assignment is
 committed as `experiments/cv_folds_seed42.csv.gz`.
 
-That is what makes the OOF vectors of different models comparable and stackable: a
-blend or stack cross-validated on the same folds never sees a prediction made by a
-model that trained on the row being predicted.
+That is what makes the OOF vectors of different models comparable and stackable:
+every row's prediction comes from a model that did not train on that row, and a
+meta-model can be cross-validated on the same folds. That evaluation is not nested —
+the predictions a meta-model trains on come from base models that saw its validation
+rows — so a stack's OOF score can be optimistic (`03_Blending.ipynb`, section 4).
 
 **The alignment guard.** Kaggle kernels regenerate the data on-platform, so their
 OOF vectors could in principle arrive in a different row order. Before any saved
@@ -94,16 +104,18 @@ when the blending pool is loaded, so a blend is never a member of another blend.
 ## What it made possible
 
 * **Rebuilding a model from its record.** `02_Experiments.ipynb` rebuilds the best
-  single model from its ledger row alone and reproduces every one of its 594,194
-  OOF predictions exactly.
+  single model from its ledger row, its `params.json` and the feature code, and
+  reproduces every one of its 594,194 OOF predictions exactly.
 * **Measuring the validation itself.** Because 68 runs carry both an OOF score and a
   private-leaderboard score, the fidelity of the CV setup is a number — Spearman
-  0.977, with a stable offset of 0.0013 (`04_Results.ipynb`).
+  0.977, with a stable offset of 0.0013, and 0.90 among the 37 runs above 0.916 OOF
+  (`04_Results.ipynb`).
 * **Telling real differences from noise.** A single run's AUC varies by about 0.0009
   from fold to fold, mostly because some folds are harder than others. Since every
   run stores its per-fold scores on the same folds, two runs can be compared fold by
   fold instead, which is far more sensitive; `04_Results.ipynb` checks which such
-  differences held on the private leaderboard.
+  differences held on the private leaderboard, and how large each leaderboard
+  difference is against its own sampling error.
 * **An honest record of what failed.** Negative results stay in the ledger with the
   same provenance as the successes
   ([stacking_experiments.md](stacking_experiments.md)).
