@@ -1,5 +1,6 @@
 # Predicting customer churn
 
+[![CI](https://github.com/biswajit-nag/Predict-Customer-Churn/actions/workflows/ci.yml/badge.svg)](https://github.com/biswajit-nag/Predict-Customer-Churn/actions/workflows/ci.yml)
 ![Python 3.14](https://img.shields.io/badge/python-3.14-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
